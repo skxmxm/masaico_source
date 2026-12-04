@@ -1,0 +1,17 @@
+menu "Masaico A2DP Source"
+
+    config MASAICO_SSP_ENABLED
+        bool "Secure Simple Pairing"
+        depends on BT_CLASSIC_ENABLED
+        default y
+        help
+            Accept Numeric Comparison automatically and log the code.
+            When this is disabled, only legacy PIN pairing is used.
+
+    config MASAICO_DEVICE_NAME
+        string "Local Bluetooth device name"
+        default "MASAICO_SRC"
+        help
+            Name advertised to speakers and headphones.
+
+endmenu
