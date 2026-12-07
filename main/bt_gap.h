@@ -26,6 +26,8 @@ typedef struct {
 void bt_gap_init(void);
 void bt_gap_on_stack_up(void);
 void bt_gap_set_inquiry_stopped_cb(void (*cb)(void));
+void bt_gap_set_ssp_confirm_cb(void (*cb)(const esp_bd_addr_t bda, uint32_t num_val));
+void bt_gap_ssp_reply(const esp_bd_addr_t bda, bool accept);
 
 bool bt_gap_is_discovering(void);
 bool bt_gap_scan_start(void);
@@ -34,6 +36,7 @@ void bt_gap_print_devices(void);
 int bt_gap_device_count(void);
 bool bt_gap_get_device(int index, bt_gap_device_t *out);
 bool bt_gap_lookup_name(const esp_bd_addr_t bda, char *name, size_t name_len);
+void bt_gap_save_name(const esp_bd_addr_t bda, const char *name);
 
 void bt_gap_print_bonds(void);
 int bt_gap_bond_count(void);

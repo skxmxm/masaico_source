@@ -1,0 +1,8 @@
+## IDF Component Manager Manifest File
+dependencies:
+  espressif/esp_tinyusb:
+    version: "~3.0.0"
+  espressif/esp_audio_codec:
+    version: "^2.4.0"
+  esp-mosaico-bsp:
+    path: ../components/esp-mosaico-bsp
