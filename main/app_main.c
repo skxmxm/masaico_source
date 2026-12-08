@@ -32,7 +32,7 @@
 #include "player.h"
 #include "ui.h"
 
-#define APP_TAG "MASAICO_APP"
+#define APP_TAG "MOSAICO_APP"
 
 static int cmd_scan(int argc, char **argv)
 {
@@ -304,8 +304,8 @@ static void console_task(void *arg)
     setvbuf(stdin, NULL, _IONBF, 0);
     setvbuf(stdout, NULL, _IONBF, 0);
 
-    printf("\nMasaico A2DP Source ready. Type 'help' for commands.\n");
-    printf("masaico> ");
+    printf("\nMosaico A2DP Source ready. Type 'help' for commands.\n");
+    printf("mosaico> ");
 
     for (;;) {
         int ch = fgetc(stdin);
@@ -331,7 +331,7 @@ static void console_task(void *arg)
                 }
                 pos = 0;
             }
-            printf("masaico> ");
+            printf("mosaico> ");
         } else if (ch == '\b' || ch == 0x7f) {
             if (pos > 0) {
                 pos--;

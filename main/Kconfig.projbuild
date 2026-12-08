@@ -1,4 +1,4 @@
-menu "Masaico A2DP Source"
+menu "Mosaico A2DP Source"
 
     config MASAICO_SSP_ENABLED
         bool "Secure Simple Pairing"
@@ -10,7 +10,7 @@ menu "Masaico A2DP Source"
 
     config MASAICO_DEVICE_NAME
         string "Local Bluetooth device name"
-        default "MASAICO_SRC"
+        default "MOSAICO_SRC"
         help
             Name advertised to speakers and headphones.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate the 'audio' Flash partition image (audio_pack.bin) for Masaico A2DP Source.
+Generate the 'audio' Flash partition image (audio_pack.bin) for Mosaico A2DP Source.
 
 Binary format (all little-endian):
   Header (16 bytes):
@@ -412,7 +412,7 @@ def load_input_track(path: str, max_sec: float) -> dict:
         return {
             "title": meta.get("title", base),
             "artist": meta.get("artist", "MP3 Track"),
-            "album": meta.get("album", "Masaico Audio Pack"),
+            "album": meta.get("album", "Mosaico Audio Pack"),
             "genre": "Music",
             "sample_rate": sr,
             "channels": ch,
@@ -435,7 +435,7 @@ def load_input_track(path: str, max_sec: float) -> dict:
             return {
                 "title": base,
                 "artist": "Custom Track",
-                "album": "Masaico Audio Pack",
+                "album": "Mosaico Audio Pack",
                 "genre": "Music",
                 "sample_rate": sr,
                 "channels": ch,
@@ -452,7 +452,7 @@ def load_input_track(path: str, max_sec: float) -> dict:
         return {
             "title": base,
             "artist": "Custom Track",
-            "album": "Masaico Audio Pack",
+            "album": "Mosaico Audio Pack",
             "genre": "Music",
             "sample_rate": TARGET_SR,
             "channels": TARGET_CH,
@@ -515,7 +515,7 @@ def build_pack(tracks, output_path: str) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build Masaico Flash audio_pack.bin")
+    parser = argparse.ArgumentParser(description="Build Mosaico Flash audio_pack.bin")
     parser.add_argument("-o", "--output", required=True, help="Output binary path")
     parser.add_argument("--input", nargs="*", help="Custom audio files (.mp3 packed natively; WAV/FLAC/etc.)")
     parser.add_argument("--duration", type=float, default=15.0, help="Duration (s) for synthesized clips")
@@ -528,9 +528,9 @@ def main() -> int:
             tracks.append(load_input_track(path, args.max_sec))
     else:
         defaults = [
-            ("Acoustic Pop Loop", "Masaico Lab", "A2DP Reference", "Pop"),
-            ("Vocal Formant Test", "Masaico Lab", "A2DP Reference", "Vocal"),
-            ("Dynamic Jazz Riff", "Masaico Lab", "A2DP Reference", "Jazz"),
+            ("Acoustic Pop Loop", "Mosaico Lab", "A2DP Reference", "Pop"),
+            ("Vocal Formant Test", "Mosaico Lab", "A2DP Reference", "Vocal"),
+            ("Dynamic Jazz Riff", "Mosaico Lab", "A2DP Reference", "Jazz"),
         ]
         for idx, (title, artist, album, genre) in enumerate(defaults):
             pcm = synthesize_clip(idx, args.duration)

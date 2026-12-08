@@ -82,7 +82,7 @@ static const int16_t s_ima_step_tbl[89] = {
 
 static const player_track_t s_empty_track = {
     .title = "No Audio Partition",
-    .artist = "Masaico Source",
+    .artist = "Mosaico Source",
     .album = "Flash audio_pack.bin",
     .genre = "None",
     .duration_ms = 0,

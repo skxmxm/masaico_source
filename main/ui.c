@@ -26,7 +26,7 @@
 
 LV_FONT_DECLARE(lv_font_gb2312_16);
 
-#define UI_TAG "MASAICO_UI"
+#define UI_TAG "MOSAICO_UI"
 
 #define COL_BG      lv_color_hex(0x101318)
 #define COL_CARD    lv_color_hex(0x1B212B)
@@ -1026,7 +1026,7 @@ void ui_init(void)
     lv_obj_clear_flag(top_bar, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *title_lbl = lv_label_create(top_bar);
-    lv_label_set_text(title_lbl, "Masaico A2DP");
+    lv_label_set_text(title_lbl, "Mosaico A2DP");
     lv_obj_set_style_text_color(title_lbl, COL_MUTED, 0);
     lv_obj_align(title_lbl, LV_ALIGN_LEFT_MID, 0, 0);
 

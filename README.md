@@ -1,4 +1,4 @@
-# Masaico A2DP Source Bluetooth Test Terminal
+# Mosaico A2DP Source Bluetooth Test Terminal
 
 A Classic Bluetooth host-side (A2DP Source + AVRCP CT/TG) test and diagnostic terminal built for **ESP-Mosaico (ESP32-S31)** on top of `~/masaico-esp-idf` (`feat/a2dp_source_issues` branch), featuring a 480×480 AMOLED LVGL touchscreen UI and a USB-OTG CDC serial console.
 
@@ -71,7 +71,7 @@ idf.py build
 3. Use the **Play** tab to play/pause, switch test tones, and adjust absolute volume, or control playback directly from your headset buttons.
 4. Manage bonded devices and disconnect on the **Bonds** tab, and inspect protocol/codec details on the **Status** tab.
 
-### 2. Serial Console (`masaico> `)
+### 2. Serial Console (`mosaico> `)
 Once `idf.py -p /dev/ttyACM0 monitor` is connected, press Enter to use the interactive CLI:
 
 | Command | Description |

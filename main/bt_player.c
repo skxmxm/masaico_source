@@ -871,8 +871,8 @@ static void rc_tg_hdl_evt(uint16_t event, void *p_param)
     case ESP_AVRC_TG_GET_ELEM_ATTR_EVT: {
         player_info_t pinfo;
         player_get_info(&pinfo);
-        const char *title = (pinfo.track && pinfo.track->title) ? pinfo.track->title : "Masaico Audio";
-        const char *artist = (pinfo.track && pinfo.track->artist) ? pinfo.track->artist : "Masaico";
+        const char *title = (pinfo.track && pinfo.track->title) ? pinfo.track->title : "Mosaico Audio";
+        const char *artist = (pinfo.track && pinfo.track->artist) ? pinfo.track->artist : "Mosaico";
         const char *album = (pinfo.track && pinfo.track->album) ? pinfo.track->album : "A2DP Test";
         const char *genre = (pinfo.track && pinfo.track->genre) ? pinfo.track->genre : "Music";
         char track_num_str[12];
