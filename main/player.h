@@ -18,12 +18,15 @@ typedef enum {
 typedef enum {
     PLAYER_REPEAT_OFF = 0,
     PLAYER_REPEAT_SINGLE,
+    PLAYER_REPEAT_ALL,
 } player_repeat_t;
 
 typedef enum {
     PLAYER_EVT_NONE = 0,
     PLAYER_EVT_TRACK,
     PLAYER_EVT_STOPPED,
+    PLAYER_EVT_REPEAT,
+    PLAYER_EVT_POS_WRAP,
 } player_evt_t;
 
 typedef struct {
@@ -44,6 +47,7 @@ typedef struct {
     uint32_t duration_ms;
     int sample_rate;
     int channels;
+    bool audio_pack_ok;
     const player_track_t *track;
 } player_info_t;
 

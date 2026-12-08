@@ -25,6 +25,32 @@ typedef enum {
     BT_PLAYER_CODEC_PREF_SBC,
 } bt_player_codec_pref_t;
 
+typedef enum {
+    BT_PLAYER_SR_AUTO = 0,
+    BT_PLAYER_SR_44K,
+    BT_PLAYER_SR_48K,
+} bt_player_sr_pref_t;
+
+typedef enum {
+    BT_PLAYER_CH_AUTO = 0,
+    BT_PLAYER_CH_JOINT_STEREO,
+    BT_PLAYER_CH_STEREO,
+    BT_PLAYER_CH_MONO,
+} bt_player_ch_pref_t;
+
+typedef enum {
+    BT_PLAYER_BP_AUTO = 0,
+    BT_PLAYER_BP_2_35,
+    BT_PLAYER_BP_2_53,
+} bt_player_bp_pref_t;
+
+typedef struct {
+    bt_player_codec_pref_t codec_pref;
+    bt_player_sr_pref_t sample_rate;
+    bt_player_ch_pref_t ch_mode;
+    bt_player_bp_pref_t sbc_bp;
+} bt_player_codec_cfg_t;
+
 typedef struct {
     bt_player_conn_state_t a2dp_state;
     esp_a2d_conn_hdl_t a2dp_hdl;
@@ -38,8 +64,11 @@ typedef struct {
     uint16_t avrc_tg_feat_flag;
     uint32_t tg_rn_registered;
     uint8_t tg_play_status;
+    uint8_t tg_repeat_mode;
+    uint16_t a2dp_audio_mtu;
     uint16_t sink_delay_100us;
     bt_player_codec_pref_t codec_pref;
+    bt_player_codec_cfg_t codec_cfg;
     bool sink_supports_aac;
     bool sink_supports_sbc;
     bool has_codec_caps;
@@ -62,5 +91,7 @@ bool bt_player_media_suspend(void);
 bool bt_player_set_abs_volume(uint8_t volume);
 void bt_player_set_codec_pref(bt_player_codec_pref_t pref);
 bt_player_codec_pref_t bt_player_get_codec_pref(void);
+bool bt_player_apply_codec_cfg(const bt_player_codec_cfg_t *cfg, bool reconfig_now);
+void bt_player_get_codec_cfg(bt_player_codec_cfg_t *out);
 void bt_player_get_status(bt_player_status_t *out);
 void bt_player_print_status(void);

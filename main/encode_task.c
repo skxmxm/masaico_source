@@ -15,8 +15,10 @@
 #include "esp_sbc_enc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "bt_evt_log.h"
 #include "encode_task.h"
 #include "player.h"
 
@@ -39,6 +41,7 @@ typedef struct {
     int sample_rate_hz;
     int channel_count;
     uint32_t samples_per_frame;
+    uint32_t negotiated_bitrate_kbps;
     uint64_t frame_us;
     uint64_t next_frame_us;
     uint32_t rtp_ts;
@@ -51,6 +54,15 @@ static bool s_stream_mcc_valid;
 static volatile bool s_stream_run;
 static TaskHandle_t s_stream_task;
 static bool s_enc_registered;
+static encode_stats_t s_stats;
+static SemaphoreHandle_t s_stats_lock;
+
+static void stats_lock_init(void)
+{
+    if (!s_stats_lock) {
+        s_stats_lock = xSemaphoreCreateMutex();
+    }
+}
 
 static bool m24_sample_rate_hz(const esp_a2d_cie_m24_t *m24, int *out_hz)
 {
@@ -91,6 +103,27 @@ static uint32_t m24_bitrate_bps(const esp_a2d_cie_m24_t *m24)
     return (((uint32_t)(m24->br1 & ESP_A2D_M24_CIE_BR1_MSK)) << 16) |
            (((uint32_t)(m24->br2 & ESP_A2D_M24_CIE_BR2_MSK)) << 8) |
            (uint32_t)(m24->br3 & ESP_A2D_M24_CIE_BR3_MSK);
+}
+
+static uint32_t calc_sbc_bitrate_kbps(const esp_sbc_enc_config_t *cfg)
+{
+    uint32_t sb = cfg->sub_bands_num ? cfg->sub_bands_num : 8;
+    uint32_t blk = cfg->block_length ? cfg->block_length : 16;
+    uint32_t bp = cfg->bitpool ? cfg->bitpool : 35;
+    uint32_t sr = cfg->sample_rate ? cfg->sample_rate : 44100;
+    uint32_t frame_bytes = 0;
+
+    if (cfg->ch_mode == ESP_SBC_CH_MODE_MONO) {
+        frame_bytes = 4 + (4 * sb) / 8 + (blk * bp + 7) / 8;
+    } else if (cfg->ch_mode == ESP_SBC_CH_MODE_DUAL) {
+        frame_bytes = 4 + (4 * sb * 2) / 8 + (blk * 2 * bp + 7) / 8;
+    } else if (cfg->ch_mode == ESP_SBC_CH_MODE_STEREO) {
+        frame_bytes = 4 + (4 * sb * 2) / 8 + (blk * bp + 7) / 8;
+    } else {
+        /* Joint stereo */
+        frame_bytes = 4 + (4 * sb * 2) / 8 + (sb + blk * bp + 7) / 8;
+    }
+    return (uint32_t)(((uint64_t)frame_bytes * 8ULL * sr) / ((uint64_t)sb * blk * 1000ULL));
 }
 
 static void build_aac_config(esp_aac_enc_config_t *aac_cfg)
@@ -189,10 +222,12 @@ static bool register_encoders(void)
     }
     if (esp_aac_enc_register() != ESP_AUDIO_ERR_OK) {
         ESP_LOGE(ENCODE_TAG, "esp_aac_enc_register failed");
+        bt_evt_log_add(BT_EVT_CAT_ENC, BT_EVT_LVL_ERR, "AAC reg fail");
         return false;
     }
     if (esp_sbc_enc_register() != ESP_AUDIO_ERR_OK) {
         ESP_LOGE(ENCODE_TAG, "esp_sbc_enc_register failed");
+        bt_evt_log_add(BT_EVT_CAT_ENC, BT_EVT_LVL_ERR, "SBC reg fail");
         return false;
     }
     s_enc_registered = true;
@@ -217,15 +252,18 @@ static bool open_encoder(stream_ctx_t *ctx)
         enc_cfg.type = ESP_AUDIO_TYPE_AAC;
         enc_cfg.cfg = &aac_cfg;
         enc_cfg.cfg_sz = sizeof(aac_cfg);
+        ctx->negotiated_bitrate_kbps = aac_cfg.bitrate > 0 ? (uint32_t)(aac_cfg.bitrate / 1000) : 128;
     } else {
         build_sbc_config(&sbc_cfg);
         enc_cfg.type = ESP_AUDIO_TYPE_SBC;
         enc_cfg.cfg = &sbc_cfg;
         enc_cfg.cfg_sz = sizeof(sbc_cfg);
+        ctx->negotiated_bitrate_kbps = calc_sbc_bitrate_kbps(&sbc_cfg);
     }
 
     if (esp_audio_enc_open(&enc_cfg, &enc_hdl) != ESP_AUDIO_ERR_OK) {
         ESP_LOGE(ENCODE_TAG, "esp_audio_enc_open failed (type=%d)", ctx->codec_type);
+        bt_evt_log_add(BT_EVT_CAT_ENC, BT_EVT_LVL_ERR, "ENC_OPEN FAIL type=%d", ctx->codec_type);
         return false;
     }
 
@@ -241,9 +279,13 @@ static bool open_encoder(stream_ctx_t *ctx)
     }
 
     player_set_format(ctx->sample_rate_hz, ctx->channel_count);
-    ESP_LOGI(ENCODE_TAG, "Opened %s encoder: sr=%d ch=%d in=%d out=%d",
+    ESP_LOGI(ENCODE_TAG, "Opened %s encoder: sr=%d ch=%d in=%d out=%d br=%" PRIu32 "k",
              ctx->codec_type == ESP_A2D_MCT_M24 ? "AAC" : "SBC",
-             ctx->sample_rate_hz, ctx->channel_count, ctx->inbuf_sz, ctx->outbuf_sz);
+             ctx->sample_rate_hz, ctx->channel_count, ctx->inbuf_sz, ctx->outbuf_sz,
+             ctx->negotiated_bitrate_kbps);
+    bt_evt_log_add(BT_EVT_CAT_ENC, BT_EVT_LVL_INFO, "OPEN %s %dHz %dch %" PRIu32 "k",
+                   ctx->codec_type == ESP_A2D_MCT_M24 ? "AAC" : "SBC",
+                   ctx->sample_rate_hz, ctx->channel_count, ctx->negotiated_bitrate_kbps);
     return true;
 }
 
@@ -265,17 +307,29 @@ static void pace_frame(stream_ctx_t *ctx)
     ctx->next_frame_us += ctx->frame_us;
 }
 
-static esp_err_t send_audio_frame(esp_a2d_conn_hdl_t conn_hdl, esp_a2d_audio_buff_t *audio_buff)
+static esp_err_t send_audio_frame(esp_a2d_conn_hdl_t conn_hdl, esp_a2d_audio_buff_t *audio_buff,
+                                  uint32_t *out_retries)
 {
+    uint32_t retries = 0;
     for (unsigned retry = 0; retry < SEND_RETRY_MAX && s_stream_run; retry++) {
         esp_err_t err = esp_a2d_source_audio_data_send(conn_hdl, audio_buff);
         if (err == ESP_OK) {
+            if (out_retries) {
+                *out_retries = retries;
+            }
             return ESP_OK;
         }
         if (err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE || err == ESP_ERR_INVALID_STATE) {
+            if (out_retries) {
+                *out_retries = retries;
+            }
             return err;
         }
+        retries++;
         vTaskDelay(pdMS_TO_TICKS(SEND_RETRY_DELAY_MS));
+    }
+    if (out_retries) {
+        *out_retries = retries;
     }
     return ESP_FAIL;
 }
@@ -311,11 +365,27 @@ static void stream_task_fn(void *arg)
     ctx.out = malloc((size_t)ctx.outbuf_sz * frames_per_pkt);
     if (!ctx.pcm || !ctx.out) {
         ESP_LOGE(ENCODE_TAG, "Buffer alloc failed");
+        bt_evt_log_add(BT_EVT_CAT_ENC, BT_EVT_LVL_ERR, "Buf alloc fail");
         goto cleanup;
+    }
+
+    if (s_stats_lock && xSemaphoreTake(s_stats_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        s_stats.target_interval_us = (uint32_t)ctx.frame_us;
+        s_stats.negotiated_bitrate_kbps = ctx.negotiated_bitrate_kbps;
+        s_stats.audio_mtu = s_audio_mtu;
+        s_stats.frames_per_pkt = frames_per_pkt;
+        s_stats.sample_rate_hz = ctx.sample_rate_hz;
+        s_stats.channel_count = ctx.channel_count;
+        xSemaphoreGive(s_stats_lock);
     }
 
     ESP_LOGI(ENCODE_TAG, "Stream pacing: %" PRIu64 " us/pkt, %u frames/pkt, max_payload=%u",
              ctx.frame_us, frames_per_pkt, max_payload);
+
+    uint64_t last_send_us = 0;
+    uint64_t br_win_start_us = esp_timer_get_time();
+    uint32_t br_win_bytes = 0;
+    uint64_t last_ovf_log_us = 0;
 
     while (s_stream_run) {
         pace_frame(&ctx);
@@ -354,6 +424,10 @@ static void stream_task_fn(void *arg)
 
         esp_a2d_audio_buff_t *audio_buff = esp_a2d_audio_buff_alloc(total_bytes);
         if (!audio_buff) {
+            if (s_stats_lock && xSemaphoreTake(s_stats_lock, 0) == pdTRUE) {
+                s_stats.tx_queue_overflows++;
+                xSemaphoreGive(s_stats_lock);
+            }
             continue;
         }
         audio_buff->data_len = total_bytes;
@@ -361,14 +435,62 @@ static void stream_task_fn(void *arg)
         audio_buff->timestamp = ctx.rtp_ts;
         memcpy(audio_buff->data, ctx.out, total_bytes);
 
-        esp_err_t err = send_audio_frame(s_conn_hdl, audio_buff);
+        uint32_t retries = 0;
+        esp_err_t err = send_audio_frame(s_conn_hdl, audio_buff, &retries);
+        uint64_t now_us = esp_timer_get_time();
+
         if (err != ESP_OK) {
             esp_a2d_audio_buff_free(audio_buff);
+            uint32_t ovf_total = 0;
+            if (s_stats_lock && xSemaphoreTake(s_stats_lock, 0) == pdTRUE) {
+                s_stats.tx_queue_retries += retries;
+                s_stats.tx_queue_overflows++;
+                ovf_total = s_stats.tx_queue_overflows;
+                xSemaphoreGive(s_stats_lock);
+            }
+            if (now_us - last_ovf_log_us > 3000000ULL) {
+                last_ovf_log_us = now_us;
+                bt_evt_log_add(BT_EVT_CAT_ENC, BT_EVT_LVL_WARN, "TX_OVF cnt=%" PRIu32 " err=%d", ovf_total, err);
+            }
             if (err == ESP_ERR_INVALID_STATE) {
                 break;
             }
         } else {
             ctx.rtp_ts += ctx.samples_per_frame * actual_frames;
+            uint32_t delta_us = (last_send_us > 0 && now_us > last_send_us) ? (uint32_t)(now_us - last_send_us) : 0;
+            last_send_us = now_us;
+
+            br_win_bytes += total_bytes;
+            uint32_t act_kbps = 0;
+            bool update_br = false;
+            if (now_us - br_win_start_us >= 1000000ULL) {
+                uint64_t dt_ms = (now_us - br_win_start_us) / 1000ULL;
+                if (dt_ms > 0) {
+                    act_kbps = (uint32_t)(((uint64_t)br_win_bytes * 8ULL) / dt_ms);
+                }
+                br_win_bytes = 0;
+                br_win_start_us = now_us;
+                update_br = true;
+            }
+
+            if (s_stats_lock && xSemaphoreTake(s_stats_lock, 0) == pdTRUE) {
+                s_stats.tx_pkts_sent++;
+                s_stats.tx_queue_retries += retries;
+                if (delta_us > 0) {
+                    if (s_stats.avg_interval_us == 0) {
+                        s_stats.avg_interval_us = delta_us;
+                    } else {
+                        s_stats.avg_interval_us = (s_stats.avg_interval_us * 7 + delta_us) / 8;
+                    }
+                    if (delta_us > s_stats.max_interval_us) {
+                        s_stats.max_interval_us = delta_us;
+                    }
+                }
+                if (update_br) {
+                    s_stats.actual_bitrate_kbps = act_kbps;
+                }
+                xSemaphoreGive(s_stats_lock);
+            }
         }
     }
 
@@ -384,8 +506,13 @@ cleanup:
 
 void encode_task_set_a2dp_link(esp_a2d_conn_hdl_t conn_hdl, uint16_t audio_mtu)
 {
+    stats_lock_init();
     s_conn_hdl = conn_hdl;
     s_audio_mtu = audio_mtu;
+    if (s_stats_lock && xSemaphoreTake(s_stats_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        s_stats.audio_mtu = audio_mtu;
+        xSemaphoreGive(s_stats_lock);
+    }
 }
 
 void encode_task_set_stream_config(const esp_a2d_mcc_t *mcc)
@@ -404,14 +531,41 @@ bool encode_task_has_stream_config(void)
     return s_stream_mcc_valid;
 }
 
+void encode_task_reset_stats(void)
+{
+    stats_lock_init();
+    if (s_stats_lock && xSemaphoreTake(s_stats_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        uint16_t mtu = s_stats.audio_mtu;
+        memset(&s_stats, 0, sizeof(s_stats));
+        s_stats.audio_mtu = mtu;
+        xSemaphoreGive(s_stats_lock);
+    }
+}
+
+void encode_task_get_stats(encode_stats_t *out)
+{
+    if (!out) {
+        return;
+    }
+    stats_lock_init();
+    if (s_stats_lock && xSemaphoreTake(s_stats_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        *out = s_stats;
+        xSemaphoreGive(s_stats_lock);
+    } else {
+        memset(out, 0, sizeof(*out));
+    }
+}
+
 esp_err_t encode_task_launch(void)
 {
+    stats_lock_init();
     if (s_stream_task != NULL) {
         return ESP_ERR_INVALID_STATE;
     }
     if (!s_stream_mcc_valid || s_conn_hdl == ESP_A2D_INVALID_CONN_HDL) {
         return ESP_ERR_INVALID_STATE;
     }
+    encode_task_reset_stats();
     s_stream_run = true;
     if (xTaskCreate(stream_task_fn, "a2dp_enc", STREAM_TASK_STACK, NULL, STREAM_TASK_PRIO, &s_stream_task) != pdPASS) {
         s_stream_run = false;

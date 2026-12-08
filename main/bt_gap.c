@@ -15,6 +15,7 @@
 #include "freertos/semphr.h"
 #include "nvs.h"
 
+#include "bt_evt_log.h"
 #include "bt_gap.h"
 
 #define BT_GAP_TAG      "BT_GAP"
@@ -248,12 +249,14 @@ static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
         if (param->disc_st_chg.state == ESP_BT_GAP_DISCOVERY_STOPPED) {
             s_discovering = false;
             ESP_LOGI(BT_GAP_TAG, "ESP_BT_GAP_DISC_STATE_CHANGED_EVT: STOPPED (found %d devices)", s_device_count);
+            bt_evt_log_add(BT_EVT_CAT_GAP, BT_EVT_LVL_INFO, "DISC_STOP found=%d", s_device_count);
             if (s_inquiry_stopped_cb) {
                 s_inquiry_stopped_cb();
             }
         } else if (param->disc_st_chg.state == ESP_BT_GAP_DISCOVERY_STARTED) {
             s_discovering = true;
             ESP_LOGI(BT_GAP_TAG, "ESP_BT_GAP_DISC_STATE_CHANGED_EVT: STARTED");
+            bt_evt_log_add(BT_EVT_CAT_GAP, BT_EVT_LVL_INFO, "DISC_START");
         }
         break;
     case ESP_BT_GAP_RMT_SRVCS_EVT:
@@ -271,6 +274,8 @@ static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
         if (param->auth_cmpl.stat == ESP_BT_STATUS_SUCCESS) {
             ESP_LOGI(BT_GAP_TAG, "ESP_BT_GAP_AUTH_CMPL_EVT: success bda=%s name=%s",
                      bda_str, param->auth_cmpl.device_name);
+            bt_evt_log_add(BT_EVT_CAT_GAP, BT_EVT_LVL_INFO, "AUTH_CMPL OK %s",
+                           param->auth_cmpl.device_name[0] ? (const char *)param->auth_cmpl.device_name : bda_str);
             if (param->auth_cmpl.device_name[0] != '\0') {
                 bt_gap_save_name(param->auth_cmpl.bda, (const char *)param->auth_cmpl.device_name);
             } else {
@@ -282,12 +287,14 @@ static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
         } else {
             ESP_LOGW(BT_GAP_TAG, "ESP_BT_GAP_AUTH_CMPL_EVT: failed bda=%s stat=%d",
                      bda_str, param->auth_cmpl.stat);
+            bt_evt_log_add(BT_EVT_CAT_GAP, BT_EVT_LVL_ERR, "AUTH_CMPL FAIL stat=%d", param->auth_cmpl.stat);
         }
         break;
     case ESP_BT_GAP_PIN_REQ_EVT:
         bt_gap_addr_to_str(param->pin_req.bda, bda_str, sizeof(bda_str));
         ESP_LOGI(BT_GAP_TAG, "ESP_BT_GAP_PIN_REQ_EVT: bda=%s min_16_digit=%d",
                  bda_str, param->pin_req.min_16_digit);
+        bt_evt_log_add(BT_EVT_CAT_GAP, BT_EVT_LVL_INFO, "PIN_REQ 16d=%d", param->pin_req.min_16_digit);
         if (param->pin_req.min_16_digit) {
             esp_bt_pin_code_t pin_code = {0};
             esp_bt_gap_pin_reply(param->pin_req.bda, true, 16, pin_code);
@@ -300,6 +307,7 @@ static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
         bt_gap_addr_to_str(param->cfm_req.bda, bda_str, sizeof(bda_str));
         ESP_LOGI(BT_GAP_TAG, "ESP_BT_GAP_CFM_REQ_EVT: bda=%s compare numeric value: %06" PRIu32,
                  bda_str, param->cfm_req.num_val);
+        bt_evt_log_add(BT_EVT_CAT_GAP, BT_EVT_LVL_INFO, "CFM_REQ pin=%06" PRIu32, param->cfm_req.num_val);
         if (s_ssp_confirm_cb) {
             s_ssp_confirm_cb(param->cfm_req.bda, param->cfm_req.num_val);
         } else {
